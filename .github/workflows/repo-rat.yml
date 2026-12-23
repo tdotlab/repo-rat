@@ -52,6 +52,16 @@ jobs:
           if starred_username:
               config["starred_username"] = starred_username
 
+          # Repo Rat resolves relative paths against the config file's folder.
+          # This config lives in $RUNNER_TEMP, so pin runtime files to the
+          # checkout; otherwise state.db is created in a throwaway folder and
+          # the persist step below never sees it.
+          for field, default in (
+              ("state_path", "state.db"),
+              ("local_log_path", "release-log.jsonl"),
+          ):
+              config[field] = os.path.abspath(config.get(field, default))
+
           with open(sys.argv[1], "w", encoding="utf-8") as destination:
               json.dump(config, destination, indent=2)
               destination.write("\n")
@@ -64,12 +74,22 @@ jobs:
           fi
 
       - name: Persist state database
-        if: ${{ success() }}
+        # Also after a failed poll: reports already posted must be remembered,
+        # or the next run posts them again.
+        if: ${{ always() }}
         run: |
           if [[ ! -f state.db ]]; then
             echo "No state database was created."
             exit 0
           fi
+
+          # Opening the database rolls back a write that was cut short.
+          python - <<'PY'
+          import sqlite3
+          result = sqlite3.connect("state.db").execute("PRAGMA integrity_check").fetchone()[0]
+          if result != "ok":
+              raise SystemExit(f"state.db is damaged, not saving it: {result}")
+          PY
 
           git config user.name "repo-rat[bot]"
           git config user.email "repo-rat[bot]@users.noreply.github.com"
@@ -81,4 +101,10 @@ jobs:
           fi
 
           git commit -m "chore: update repo rat state"
-          git push
+          # Someone may have pushed while the poll ran.
+          for attempt in 1 2 3; do
+            git push origin "HEAD:$GITHUB_REF_NAME" && exit 0
+            git pull --rebase origin "$GITHUB_REF_NAME"
+          done
+          echo "Could not save state.db; the next run may repeat reports."
+          exit 1

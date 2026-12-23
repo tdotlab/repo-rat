@@ -9,7 +9,7 @@ The design rule is simple: **state and delivery should remain reliable even when
 ## Components
 
 - `repo_rat/config.py` loads and validates JSON configuration and environment-variable names.
-- `repo_rat/github.py` fetches releases and optional public starred-repository lists from GitHub using only the Python standard library, with optional token authentication and pagination.
+- `repo_rat/github.py` fetches releases and optional public starred-repository lists from GitHub using only the Python standard library, with optional token authentication and pagination. After a repository's baseline exists, normal polls page only until they reach an already-stored release; seeding and backfill read the full history.
 - `repo_rat/state.py` owns SQLite persistence, release lifecycle state, run history, delivery recovery, and the cross-process poll lock.
 - `repo_rat/judgment.py` provides an OpenAI-compatible JSON judge plus a deterministic heuristic fallback.
 - `repo_rat/delivery.py` posts compact Discord messages or appends structured JSON Lines locally.
@@ -28,6 +28,11 @@ GitHub's numeric release ID is used as the stable identity when available. New r
 
 `--backfill` includes seeded releases; normal polls do not.
 
+A repository's first releases, their seeded status and its baseline marker are
+saved in one transaction, so an interrupted first poll can't turn old releases
+into new ones. After each poll, release notes that nothing will read again are
+dropped from the database; backfill fetches the seeded ones again.
+
 When `starred_username` is configured, public starred repositories are added to
 the explicit list before polling. A failure to fetch that source is recorded as
 an error without silently treating the account as having no stars.
@@ -42,7 +47,7 @@ There is one unavoidable edge case: if Discord accepts a webhook and the process
 
 - GitHub failures are isolated per repository.
 - Model failures fall back to deterministic heuristics.
-- Discord failures fall back to the local JSONL log.
+- A failed Discord post leaves the release undelivered; the next poll retries it without judging it again.
 - Existing undelivered interesting releases are retried without being re-judged.
 - State writes are transactional and survive process restarts.
 
