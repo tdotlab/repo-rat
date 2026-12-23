@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/silascroe/repo-rat/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/silascroe/repo-rat/ci.yml?branch=main&style=flat-square&label=CI" alt="CI"></a>
+  <a href="https://github.com/tdotlab/repo-rat/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/tdotlab/repo-rat/ci.yml?branch=main&style=flat-square&label=CI" alt="CI"></a>
   <img src="https://img.shields.io/badge/Python-3.11%2B-3776AB?style=flat-square&logo=python&logoColor=white" alt="Python 3.11+">
   <img src="https://img.shields.io/badge/runtime%20dependencies-0-2ea043?style=flat-square" alt="Zero runtime dependencies">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-8b949e?style=flat-square" alt="MIT license"></a>
@@ -34,7 +34,7 @@ Clone it, put a few `owner/name` repositories in `config.json`, optionally set a
 public GitHub user's starred-repository source, and run one poll:
 
 ~~~bash
-git clone https://github.com/silascroe/repo-rat.git
+git clone https://github.com/tdotlab/repo-rat.git
 cd repo-rat
 
 # edit config.json, then:
@@ -56,7 +56,7 @@ To monitor every public repository starred by a GitHub user, set
 ~~~json
 {
   "repositories": [],
-  "starred_username": "silascroe"
+  "starred_username": "tdotlab"
 }
 ~~~
 
@@ -72,6 +72,9 @@ Or install the checkout locally and use the command directly:
 python -m pip install .
 repo-rat --once
 ~~~
+
+The run ends with a one-line summary, and anything that went wrong is listed on
+standard error.
 
 `--once` is the default, so `python -m repo_rat` and `repo-rat` also perform one normal poll.
 
@@ -172,10 +175,12 @@ variable `REPO_RAT_STARRED_USERNAME` with your GitHub username. It is not a
 secret; the workflow writes it into a temporary runner-only config file. For
 local use, set `starred_username` in your own `config.json` directly.
 
-`state.db` is deliberately committed so Actions runs retain their baseline.
-It contains public release metadata, not credentials. Forks and downloaded
-archives include that snapshot; delete `state.db` if you want a completely
-fresh local baseline.
+Each Actions run commits `state.db` so the next one keeps its baseline. It
+contains public release metadata, not credentials. A fork made after that
+includes the snapshot; delete `state.db` for a fresh baseline.
+
+If polling has been off for a while, delete `state.db` before you turn it back
+on. Otherwise the first poll reports everything released during the pause.
 
 ## First run, without the notification apocalypse
 
@@ -201,6 +206,8 @@ Repo Rat is small, but it takes state seriously:
 - Failed judgments remain retryable.
 - A failure in one repository does not prevent the others from being checked.
 - A SQLite-backed poll lock prevents overlapping local invocations from double-processing work.
+- Discord rate limits are waited out, up to 30 seconds at a time.
+- Text from a release can't ping anyone: mentions are switched off.
 - A failed Discord post leaves the release undelivered; the next poll retries it without judging it again.
 - State writes are transactional and survive restarts.
 

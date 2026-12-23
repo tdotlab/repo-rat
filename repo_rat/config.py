@@ -86,9 +86,9 @@ def load_config(path: Path) -> AppConfig:
     for repository in repositories:
         if not isinstance(repository, str) or not _REPOSITORY.fullmatch(repository):
             raise ConfigError(f"invalid repository: {repository!r}")
-        if repository not in seen:
+        if repository.casefold() not in seen:
             normalized_repositories.append(repository)
-            seen.add(repository)
+            seen.add(repository.casefold())
 
     starred_username = raw.get("starred_username")
     if starred_username is not None:

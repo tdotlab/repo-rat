@@ -157,6 +157,65 @@ class StateStore:
         with self.connection:
             return sum(int(self._insert_release(release)) for release in releases)
 
+    def seed_baseline(self, repository: str, releases: list[Release]) -> int:
+        """Store a repository's first releases as already-seen history.
+
+        One transaction covers the releases, their "seeded" status and the
+        baseline marker. If they were separate commits, a crash in between
+        would leave the whole history pending and the next poll would report it.
+        """
+        with self.connection:
+            for release in releases:
+                self._insert_release(release)
+            cursor = self.connection.execute(
+                "UPDATE releases SET status = 'seeded' "
+                "WHERE repository = ? AND status = 'pending'",
+                (repository,),
+            )
+            self.connection.execute(
+                """
+                INSERT OR IGNORE INTO repository_baselines (repository, initialized_at)
+                VALUES (?, ?)
+                """,
+                (repository, _utc_now()),
+            )
+        return cursor.rowcount
+
+    def restore_seeded_bodies(self, releases: list[Release]) -> None:
+        """Put release notes back on seeded releases that compact() emptied."""
+        with self.connection:
+            self.connection.executemany(
+                """
+                UPDATE releases SET body = ?
+                WHERE repository = ? AND release_id = ?
+                  AND status = 'seeded' AND body = ''
+                """,
+                [
+                    (release.body, release.repository, release.release_id)
+                    for release in releases
+                ],
+            )
+
+    def compact(self) -> None:
+        """Drop release notes nobody will read again, then shrink the file.
+
+        Identity, status and links stay, so deduplication is unaffected. The
+        notes are most of the database, and the Actions workflow commits that
+        file after every poll. Backfill fetches seeded notes again.
+        """
+        with self.connection:
+            self.connection.execute(
+                """
+                UPDATE releases SET body = ''
+                WHERE body != ''
+                  AND (status IN ('seeded', 'uninteresting') OR delivered_at IS NOT NULL)
+                """
+            )
+        free = self.connection.execute("PRAGMA freelist_count").fetchone()[0]
+        total = self.connection.execute("PRAGMA page_count").fetchone()[0]
+        if free * 4 > total:
+            self.connection.execute("VACUUM")
+
     def seed_repository(self, repository: str) -> int:
         cursor = self.connection.execute(
             "UPDATE releases SET status = 'seeded' WHERE repository = ? AND status = 'pending'",

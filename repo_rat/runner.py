@@ -19,6 +19,7 @@ class RunSummary:
     ignored: int = 0
     errors: int = 0
     repository_errors: int = 0
+    error_messages: tuple[str, ...] = ()
 
 
 class RepoRat:
@@ -45,7 +46,9 @@ class RepoRat:
         with self._state.poll_lock() as acquired:
             if not acquired:
                 # No fetching, judging, delivery or run row while another poll owns it.
-                return RunSummary(errors=1)
+                return RunSummary(
+                    errors=1, error_messages=("another poll is already running",)
+                )
             return self._poll_owned(mode)
 
     def _poll_owned(self, mode: str) -> RunSummary:
@@ -62,6 +65,7 @@ class RepoRat:
         run_id = self._state.start_run(mode)
         try:
             repositories = list(self._config.repositories)
+            listed = {repository.casefold() for repository in repositories}
             if self._config.starred_username:
                 try:
                     starred_repositories = self._github.fetch_public_starred_repositories(
@@ -75,7 +79,10 @@ class RepoRat:
                     )
                 else:
                     for repository in starred_repositories:
-                        if repository not in repositories:
+                        # GitHub names are case-insensitive: "Acme/Tool" in the
+                        # config and "acme/tool" in the stars are one repository.
+                        if repository.casefold() not in listed:
+                            listed.add(repository.casefold())
                             repositories.append(repository)
 
             for repository in repositories:
@@ -99,10 +106,12 @@ class RepoRat:
                     continue
 
                 counts["fetched"] += len(releases)
-                self._state.insert_releases(releases)
                 if mode == "normal" and not had_state:
-                    counts["seeded"] += self._state.seed_repository(repository)
-                    self._state.mark_repository_initialized(repository)
+                    counts["seeded"] += self._state.seed_baseline(repository, releases)
+                else:
+                    self._state.insert_releases(releases)
+                    if mode == "backfill":
+                        self._state.restore_seeded_bodies(releases)
 
                 candidates = self._state.candidates(
                     repository, include_seeded=mode == "backfill"
@@ -156,6 +165,7 @@ class RepoRat:
                         )
                         continue
                     counts["reported"] += 1
+            self._state.compact()
         finally:
             self._state.finish_run(
                 run_id,
@@ -166,7 +176,7 @@ class RepoRat:
                 error_text="; ".join(errors) or None,
             )
 
-        return RunSummary(**counts)
+        return RunSummary(**counts, error_messages=tuple(errors))
 
     @staticmethod
     def _release_from(stored_release: StoredRelease) -> Release:

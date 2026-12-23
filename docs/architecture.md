@@ -28,6 +28,11 @@ GitHub's numeric release ID is used as the stable identity when available. New r
 
 `--backfill` includes seeded releases; normal polls do not.
 
+A repository's first releases, their seeded status and its baseline marker are
+saved in one transaction, so an interrupted first poll can't turn old releases
+into new ones. After each poll, release notes that nothing will read again are
+dropped from the database; backfill fetches the seeded ones again.
+
 When `starred_username` is configured, public starred repositories are added to
 the explicit list before polling. A failure to fetch that source is recorded as
 an error without silently treating the account as having no stars.

@@ -11,7 +11,7 @@ requires-python = ">=3.11"
 license = "MIT"
 license-files = ["LICENSE"]
 authors = [
-  { name = "silascroe" }
+  { name = "tdotlab" }
 ]
 keywords = ["github", "releases", "monitoring", "discord", "automation"]
 classifiers = [
@@ -27,8 +27,8 @@ classifiers = [
 dependencies = []
 
 [project.urls]
-Repository = "https://github.com/silascroe/repo-rat"
-Issues = "https://github.com/silascroe/repo-rat/issues"
+Repository = "https://github.com/tdotlab/repo-rat"
+Issues = "https://github.com/tdotlab/repo-rat/issues"
 
 [project.scripts]
 repo-rat = "repo_rat.cli:main"

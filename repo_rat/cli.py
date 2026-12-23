@@ -65,14 +65,22 @@ def _print_summary(summary: RunSummary, output: TextIO) -> None:
     )
 
 
+def _print_errors(summary: RunSummary, output: TextIO) -> None:
+    for message in summary.error_messages:
+        print(f"error: {message}", file=output)
+
+
 def _watch(
     rat: RepoRat,
     poll_interval_seconds: int,
     sleeper: Callable[[float], None],
     output: TextIO,
+    errors: TextIO,
 ) -> None:
     while True:
-        _print_summary(rat.poll("normal"), output)
+        summary = rat.poll("normal")
+        _print_summary(summary, output)
+        _print_errors(summary, errors)
         sleeper(poll_interval_seconds)
 
 
@@ -94,10 +102,12 @@ def main(
         with StateStore(config.state_path) as state:
             rat = build_repo_rat(config, state)
             if args.watch:
-                _watch(rat, config.poll_interval_seconds, sleeper, stdout)
+                _watch(rat, config.poll_interval_seconds, sleeper, stdout, stderr)
             else:
                 mode = "backfill" if args.backfill else "normal"
-                _print_summary(rat.poll(mode), stdout)
+                summary = rat.poll(mode)
+                _print_summary(summary, stdout)
+                _print_errors(summary, stderr)
         return 0
     except KeyboardInterrupt:
         return 0
